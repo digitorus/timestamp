@@ -376,17 +376,8 @@ func CreateRequest(r io.Reader, opts *RequestOptions) ([]byte, error) {
 	}
 	h := opts.hash().New()
 
-	b := make([]byte, h.Size())
-	for {
-		n, err := r.Read(b)
-		if err == io.EOF {
-			break
-		}
-
-		_, err = h.Write(b[:n])
-		if err != nil {
-			return nil, fmt.Errorf("failed to create hash")
-		}
+	if _, err := io.Copy(h, r); err != nil {
+		return nil, fmt.Errorf("failed to create hash: %w", err)
 	}
 
 	req := &Request{

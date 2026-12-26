@@ -11,10 +11,12 @@ import (
 	"crypto/x509"
 	"encoding/asn1"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"math/big"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/digitorus/pkcs7"
@@ -352,6 +354,29 @@ func ExampleParseRequest() {
 
 	fmt.Printf("%x\n", parsedRequest.HashedMessage)
 	// Output: 51a3620a3b62ffaff41a434e932223b31bc69e86490c365fa1186033904f1132
+}
+
+func TestCreateRequestReader(t *testing.T) {
+	msg := "Content to by timestamped"
+	want := sha256.Sum256([]byte(msg))
+
+	// returns the last bytes together with io.EOF, like an HTTP/1.1 response body
+	req, err := CreateRequest(iotest.DataErrReader(strings.NewReader(msg)), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reqCheck, err := ParseRequest(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(reqCheck.HashedMessage, want[:]) {
+		t.Errorf("reqCheck.HashedMessage: got %x, want %x", reqCheck.HashedMessage, want)
+	}
+
+	readErr := errors.New("read failed")
+	if _, err := CreateRequest(iotest.ErrReader(readErr), nil); !errors.Is(err, readErr) {
+		t.Errorf("got error %v, want %v", err, readErr)
+	}
 }
 
 func TestCreateResponseWithNoTSACertificate(t *testing.T) {
