@@ -310,10 +310,16 @@ func TestCreateRequest(t *testing.T) {
 }
 
 func BenchmarkCreateRequest(b *testing.B) {
-	reader := strings.NewReader("Content to be time-stamped")
+	const content = "Content to be time-stamped"
+	reader := strings.NewReader(content)
+	b.SetBytes(int64(len(content)))
+	b.ReportAllocs()
 
-	for n := 0; n < b.N; n++ {
-		_, _ = CreateRequest(reader, nil)
+	for b.Loop() {
+		reader.Reset(content)
+		if _, err := CreateRequest(reader, nil); err != nil {
+			b.Fatal(err)
+		}
 	}
 }
 
@@ -324,8 +330,22 @@ func BenchmarkParseRequest(b *testing.B) {
 }
 
 func BenchmarkParseResponse(b *testing.B) {
-	for n := 0; n < b.N; n++ {
-		_, _ = ParseResponse(respNonce)
+	for _, tc := range []struct {
+		name string
+		data []byte
+	}{
+		{"WithCertificates", respNonce},
+		{"WithoutCertificates", respNoCert},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			b.SetBytes(int64(len(tc.data)))
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, err := ParseResponse(tc.data); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
 	}
 }
 
@@ -389,6 +409,82 @@ func TestCreateRequestReader(t *testing.T) {
 	readErr := errors.New("read failed")
 	if _, err := CreateRequest(iotest.ErrReader(readErr), nil); !errors.Is(err, readErr) {
 		t.Errorf("got error %v, want %v", err, readErr)
+	}
+}
+
+func TestParseRequestValidation(t *testing.T) {
+	t.Run("trailing data", func(t *testing.T) {
+		got, err := ParseRequest(append(bytes.Clone(reqNonce), 0))
+		if got != nil || err != ParseError("trailing data in Time-Stamp request") {
+			t.Fatalf("ParseRequest() = %v, %v; want a trailing data error", got, err)
+		}
+	})
+	unknownAlgorithm := getMessageImprint(crypto.SHA256, hashedMessage)
+	unknownAlgorithm.HashAlgorithm.Algorithm = asn1.ObjectIdentifier{1, 2, 3, 4}
+	for _, tc := range []struct {
+		name    string
+		imprint messageImprint
+		want    string
+	}{
+		{"empty imprint", getMessageImprint(crypto.SHA256, nil), "Time-Stamp request contains no hashed message"},
+		{"unknown algorithm", unknownAlgorithm, "Time-Stamp request uses unknown hash function"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			der, err := asn1.Marshal(request{Version: 1, MessageImprint: tc.imprint})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := ParseRequest(der)
+			if got != nil || err != ParseError(tc.want) {
+				t.Fatalf("ParseRequest() = %v, %v; want nil, %q", got, err, tc.want)
+			}
+		})
+	}
+}
+
+func TestParseResponseValidation(t *testing.T) {
+	missingToken, err := asn1.Marshal(response{Status: pkiStatusInfo{Status: Granted}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		data []byte
+		want string
+	}{
+		{"trailing data", append(bytes.Clone(respNonce), 0), "trailing data in Time-Stamp response"},
+		{"missing token", missingToken, "no pkcs7 data in Time-Stamp response"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := ParseResponse(tc.data)
+			if got != nil || err != ParseError(tc.want) {
+				t.Fatalf("ParseResponse() = %v, %v; want nil, %q", got, err, tc.want)
+			}
+		})
+	}
+}
+
+func TestFailureInfoRoundTrip(t *testing.T) {
+	for _, failure := range []FailureInfo{
+		BadAlgorithm, BadRequest, BadDataFormat, TimeNotAvailable,
+		UnacceptedPolicy, UnacceptedExtension, AddInfoNotAvailable, SystemFailure,
+	} {
+		t.Run(failure.String(), func(t *testing.T) {
+			der, err := CreateErrorResponse(Rejection, failure)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var resp response
+			if _, err := asn1.Unmarshal(der, &resp); err != nil {
+				t.Fatal(err)
+			}
+			if got := resp.Status.FailureInfo(); got != failure {
+				t.Fatalf("failure info = %d, want %d", got, failure)
+			}
+			if got, err := ParseResponse(der); got != nil || err == nil || !strings.Contains(err.Error(), failure.String()) {
+				t.Fatalf("ParseResponse() = %v, %v; want rejection containing %q", got, err, failure)
+			}
+		})
 	}
 }
 
