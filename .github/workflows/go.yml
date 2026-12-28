@@ -31,9 +31,29 @@ jobs:
     - name: Test
       run: go test -v -race -coverprofile=coverage.txt -covermode=atomic ./...
 
-    - name: Upload coverage report
-      uses: codecov/codecov-action@v1
+    - name: Save coverage report
+      uses: actions/upload-artifact@v7
       with:
-        file: ./coverage.txt
+        name: go-coverage
+        path: coverage.txt
+        if-no-files-found: error
+
+  coverage:
+    name: Publish coverage
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/download-artifact@v8
+      with:
+        name: go-coverage
+    - uses: codecov/codecov-action@v7
+      with:
+        use_oidc: true
+        files: coverage.txt
         flags: unittests
-        name: codecov-umbrella
+        fail_ci_if_error: true
