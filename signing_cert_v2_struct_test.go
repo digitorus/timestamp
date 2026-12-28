@@ -2,23 +2,18 @@ package timestamp
 
 import (
 	"crypto/x509/pkix"
+	_ "embed"
 	"encoding/asn1"
-	"encoding/base64"
 	"encoding/hex"
 	"testing"
 )
 
-const openSSLsigningCertificateV2 = "MIGmMIGjMCIEIF3fpxB3ZHtqRQhp+yXouV/BC3Lq+qu2ZlzKK5gs5KNQMH0EIKVoZJ8s/3CtF6Uk5NktrvzvGhurqtFb8VjC3lYfPG09MFkwQaQ/MD0xGjAYBgNVBAMTEURpZ2l0b3J1cyBUZXN0IFIxMQswCQYDVQQGEwJOTDESMBAGA1UEChMJRGlnaXRvcnVzAhR5l9lohaINhjG85JxnRQJ+4ZzoIzANBgkqhkiG9w0BAQEFAASCAQBwz6D9nLivzryLlwvrWQhC9DgX6hh0h9swcqkcHdrQHzZSADcCLjJU+9eO/6yrY99e6uKwNyJiIdi39oQy/aWYcayHHyN+OO32LKJhupJrraDMFPTD7n5bhOCZOsXKIlKcm718WrVkNrle/GWabaS/fRqBFDoj8A+LBPtH6xGRz6ohUhtxpAzZoYW1KcnqHOpD40LRdA4i4jC5Y67h7//jYeA/B7Bf6KNC1TmFi388VeuVjU6FnADlB/9MkwbGunYmOlp6QY+QzJthf/1VCZlna9HKdcY5hEGCSH+ta0uXqU84ePLrvy6UvQRUNVTqIaSbLeL6MC1S636mbCjuJZ2C"
+//go:embed testdata/openssl-signing-certificate-v2.der
+var openSSLsigningCertificateV2 []byte
 
 func TestOpenSSLSigningCertificateV2(t *testing.T) {
-	v2bytes, err := base64.StdEncoding.DecodeString(openSSLsigningCertificateV2)
-	if err != nil {
-		t.Error(err)
-		return
-	}
-
 	var scv2 signingCertificateV2
-	if _, err = asn1.Unmarshal(v2bytes, &scv2); err != nil {
+	if _, err := asn1.Unmarshal(openSSLsigningCertificateV2, &scv2); err != nil {
 		t.Error(err)
 		return
 	}
